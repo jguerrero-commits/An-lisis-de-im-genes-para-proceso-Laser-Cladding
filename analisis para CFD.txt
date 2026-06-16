@@ -1,0 +1,197 @@
+import cv2
+import numpy as np
+from matplotlib import pyplot as plt
+import matplotlib.patches as mpatches
+import matplotlib.path as mpath
+from matplotlib import image as mpimg
+from PIL import Image
+import matplotlib
+matplotlib.use('TkAgg')
+
+cfd = cv2.imread("Modelo_3V_03_D_4_1-7_5_0_85_00_Al_14_graf.png", 0)
+def contorno(foto,umbral):
+
+    #si la imagen no es a escala de grises se hace la conversion
+    if foto.mode != 'L':
+        foto=foto.convert('L')
+
+    datos=foto.getdata()
+    datos_binarios=[]
+
+    for x in datos:
+        if x<umbral:
+            datos_binarios.append(0)
+            continue
+        datos_binarios.append(1)
+    nueva_imagen=Image.new('1', foto.size)
+    nueva_imagen.putdata(datos_binarios)
+    nueva_imagen.save('EWB3.png')
+    nueva_imagen.close()
+    foto.close()
+    return 'EWB3.png'
+
+#recortar
+recorte=cfd[72:410,95:561]
+
+# Aplicar umbral de OTSU
+_, threshold = cv2.threshold(recorte, 200, 255, cv2.THRESH_BINARY)
+
+# Realizar negación para invertir los colores
+#negacion = cv2.bitwise_not(threshold)
+# Erosion
+kernel = np.ones((3, 3), np.uint8)
+erosion = cv2.erode(threshold, kernel, iterations=2)
+
+# Realizar negación para invertir los colores
+negacion2 = cv2.bitwise_not(threshold)
+
+sumadeimg=cv2.add(erosion, negacion2)
+
+
+#Inversion de color
+cv2.imwrite('EWB2.png', sumadeimg)
+
+#-----------------CONTORNO----------------------
+
+def encontrar_pixeles_negros_izquierdo(imagen):
+    coordenadasIzquierdas = []
+    img = Image.open(imagen)
+    pixels = np.array(img)
+    #recorrer imagen hacia delante
+    for i in range(len(pixels)):
+        for j in range(len(pixels[i])):
+            if np.all(pixels[i][j] == [0, 0, 0]):
+                coordenadasIzquierdas.append((i, j))
+                break
+
+    return coordenadasIzquierdas
+def encontrar_pixeles_negros_Derechos(imagen):
+    coordenadasDerechas = []
+    img = Image.open(imagen)
+    pixels = np.array(img)
+    #recorrer imagen hacia delante
+    for i in range(len(pixels) - 1, -1, -1):
+        for j in range(len(pixels[i]) - 1, -1, -1):
+            if np.all(pixels[i][j] == [0, 0, 0]):
+                coordenadasDerechas.insert(0,(i, j))
+                break
+
+    return coordenadasDerechas
+
+foto=Image.open('EWB2.png')
+umbral=110
+imagen = contorno(foto, umbral)
+#Guardar los resultados del ciclo
+coordenadas_negras = encontrar_pixeles_negros_Derechos(imagen) + encontrar_pixeles_negros_izquierdo(imagen)
+
+
+# Diametro y distancia de convergencia
+arreglo1 = encontrar_pixeles_negros_Derechos(imagen)
+arreglo2 = encontrar_pixeles_negros_izquierdo(imagen)
+print(arreglo2)
+print(arreglo1)
+print(coordenadas_negras)
+coordenadas_resta = []
+for c1, c2 in zip(arreglo1, arreglo2):
+    x_resta = c1[0]
+    y_resta = c1[1] - c2[1]
+    coordenadas_resta.append((x_resta, y_resta))
+
+print(coordenadas_resta)
+Distancia_convergencia, Diametro_convergencia = min(coordenadas_resta, key=lambda coord: coord[1])
+
+print(f'Diametro de convergencia = {Diametro_convergencia*0.02857}mm')
+print(f'Distancia de convergencia = {Distancia_convergencia*0.08928}mm')
+print(f'[{Diametro_convergencia},{Distancia_convergencia}]')
+
+for coorde in arreglo2:
+    if coorde[0]==Distancia_convergencia:
+        ejex1 = coorde[1]
+        break
+print(ejex1)
+
+# Crear una imagen blanca
+#image = np.ones((130, 50), dtype=np.uint8) * 255
+image = np.ones((338, 466, 3), dtype=np.uint8) * 255
+
+# Pintar pixeles negros en las coordenadas dadas
+'''for x, y in coordenadas_negras:
+    image[x, y] = 0
+imagen = Image.fromarray(image)'''
+for y,x in coordenadas_negras:
+    cv2.circle(image, [x,y], 3, (0,0,0), -1)
+
+#imagen.save("contorno.png")
+cv2.imwrite('contorno.png', image)
+
+#conversion a mm
+def grafic_en_mm(img_converter):
+    img = mpimg.imread(img_converter)
+    alto_px, ancho_px = img.shape
+    print(alto_px,ancho_px)
+    escala_mm_px_ancho= 0.02857                   #equivalencia de 1 pixel a mm
+    escala_mm_px_alto =0.08928
+    alto_mm = alto_px*escala_mm_px_alto
+    ancho_mm = ancho_px*escala_mm_px_ancho
+    fig, ax = plt.subplots()                     #crear figura y un eje
+    plt.grid(axis='y', color='black', linestyle='--')
+    plt.grid(axis='x', color='black', linestyle='--')
+    ax.imshow(img, extent=[-1*(ancho_mm*0.5),ancho_mm*0.5,alto_mm,0], aspect='1', cmap='gray') #el orden en extent invierte de donde comienza la escala
+
+    plt.show()
+    return plt.show()
+def grafico_en_mm_acotado(img_converter, ejex1,Diametro_convergencia, Distancia_convergencia):
+    img = mpimg.imread(img_converter)
+    #alto_px, ancho_px = img.shape
+    alto_px=338
+    ancho_px = 466
+    escala_mm_px_ancho = 0.02857                    #equivalencia de 1 pixel a mm
+    escala_mm_px_alto = 0.08928
+    alto_mm = alto_px*escala_mm_px_alto
+    ancho_mm = ancho_px*escala_mm_px_ancho
+    fig, ax = plt.subplots()                     #crear figura y un eje
+    plt.grid(axis='y', color='black', linestyle='--')
+    plt.grid(axis='x', color='black', linestyle='--')
+    plt.title('CFD simulation')
+    ax.imshow(img, extent=[-1*(ancho_mm*0.5),ancho_mm*0.5,alto_mm,0], aspect='1', cmap='gray') #el orden en extent invierte de donde comienza la escala
+    x2 = -1*(ancho_mm*0.5)+(ejex1*escala_mm_px_ancho)
+    y2 = Distancia_convergencia*escala_mm_px_alto
+    x = [x2]
+    y = [y2]
+    x3 = (-1*(ancho_mm*0.5)+(ejex1*escala_mm_px_ancho))+(Diametro_convergencia*escala_mm_px_ancho)
+    y3 = Distancia_convergencia * escala_mm_px_alto
+    x = [x3]
+    y = [y3]
+    Path = mpath.Path
+    pp1 = mpatches.PathPatch(
+        Path([(x2,y2), (x3,y3),(x2,0),(x3,0)],
+             [Path.MOVETO, Path.LINETO,Path.MOVETO, Path.LINETO],),
+        fc="none", transform=ax.transData, color='blue', linestyle='--')
+    ax.add_patch(pp1)
+    Path = mpath.Path
+    pp2 = mpatches.PathPatch(
+        Path([(x3, 0),(x3,alto_mm),(x2,0),(x2,alto_mm)],
+             [Path.MOVETO, Path.LINETO,Path.MOVETO, Path.LINETO], ),
+        fc="none", transform=ax.transData, color='red', linestyle='--')
+    ax.add_patch(pp2)
+    ax.annotate("", xy=(x3,y3+1), xytext=(x2,y2+1),
+                arrowprops=dict(arrowstyle="->"))
+    ax.annotate("", xy=(x2-1, y2), xytext=(x2-1,0),
+                arrowprops=dict(arrowstyle="->"))
+    textstr = '\n'.join((
+        r'Toe diameter=%.4fmm' % (Diametro_convergencia*escala_mm_px_ancho,),
+        r'Convergence distance=%.4fmm' % (Distancia_convergencia*escala_mm_px_alto,)))
+    ax.hist(x, 50)
+    # these are matplotlib.patch.Patch properties
+    props = dict(boxstyle='round', facecolor='wheat', alpha=0.5)
+
+    # place a text box in upper left in axes coords
+    ax.text(0.05, 0.95, textstr, transform=ax.transAxes, fontsize=8,
+            verticalalignment='baseline', horizontalalignment='left', bbox=props)
+    plt.show()
+    return plt.show()
+
+'''img_converter = 'EWB3.png'
+Resultado2 = grafic_en_mm(img_converter)'''
+img_converter = 'contorno.png'
+Resultado3 = grafico_en_mm_acotado(img_converter, ejex1,Diametro_convergencia, Distancia_convergencia)

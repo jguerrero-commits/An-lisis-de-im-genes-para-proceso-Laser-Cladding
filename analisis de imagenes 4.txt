@@ -1,0 +1,284 @@
+import cv2
+import numpy as np
+from matplotlib import pyplot as plt
+import matplotlib.patches as mpatches
+import matplotlib.path as mpath
+from matplotlib import image as mpimg
+from PIL import Image
+
+'''import matplotlib
+matplotlib.use('TkAgg')'''
+
+video = cv2.VideoCapture('E:/001 Ciencia_2023//video_interpolado3.avi')  # video boquilla 0°
+# video = cv2.VideoCapture('Al_08_08_73_20_03.avi') #video boquilla 20°
+
+Muestra1 = 0
+Muestra2 = 1500
+Muestra3 = 2500
+Muestra4 = 4000
+video.set(cv2.CAP_PROP_POS_FRAMES, Muestra1)  # a partir de que framee comienza a leer
+contador = 0
+intervalos = 1
+
+BWT = []
+
+
+def contorno(foto, umbral):
+    # si la imagen no es a escala de grises se hace la conversion
+    if foto.mode != 'L':
+        foto = foto.convert('L')
+
+    datos = foto.getdata()
+    datos_binarios = []
+
+    for x in datos:
+        if x < umbral:
+            datos_binarios.append(0)
+            continue
+        datos_binarios.append(1)
+    nueva_imagen = Image.new('1', foto.size)
+    nueva_imagen.putdata(datos_binarios)
+    nueva_imagen.save('EWB3.png')
+    nueva_imagen.close()
+    foto.close()
+    return 'EWB3.png'
+
+
+# conotorno
+def recorte_automatico(img):
+    filas = []
+    fila_actual = []
+    filanegra = []
+
+    for i in range(img.shape[0]):
+        for j in range(img.shape[1]):
+            if j == 0:
+                fila_actual.append(img[i][j])
+            else:
+                if img[i][j] != img[i][j - 1]:
+                    fila_actual.append(img[i][j])
+        if len(fila_actual) > 0 and fila_actual != [255, 0, 255, 0, 255, 0, 255]:
+            filas.append(fila_actual)
+            fila_actual = []
+        elif fila_actual == [255, 0, 255, 0, 255, 0, 255]:
+            x = i
+            y = np.where(img[i] == 0)[0][0]
+            filanegra.append(x)
+            filanegra.append(y)
+            break
+            print(filanegra)
+    return filanegra
+
+
+unrecorte = []
+while video.isOpened():
+    ret, frame = video.read()
+
+    if not ret:
+        break
+
+    contador += 1
+
+    if contador % intervalos == 0:
+        # rotar en casos de boquillas inclinadas
+        ancho = frame.shape[1]  # columnas
+        alto = frame.shape[0]  # filas
+        # M = cv2.getRotationMatrix2D((ancho // 2, alto // 2), -19, 1)       #Boquilla a 20°
+        #M = cv2.getRotationMatrix2D((ancho // 2, alto // 2), 10, 1)       #Boquilla a 10°
+        # M = cv2.getRotationMatrix2D((ancho // 2, alto // 2), -15, 1)       #Boquilla a 15°
+        #imageOut = cv2.warpAffine(frame, M, (ancho, alto))
+        # plt.imshow(imageOut, 'gray')
+        # plt.title('2')
+        # plt.show()
+
+        # recortar
+        #[205: 340, 480: 550]
+        #[175:370, 450:580]
+        #[175:370, 420:550]
+        recorte = frame[205: 340, 480: 550]
+
+        # Convertir el frame a escala de grises
+        gray = cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY)
+
+        # Aplicar umbral de OTSU
+        ret, img1 = cv2.threshold(gray, 130, 255, cv2.THRESH_BINARY)  # umbral para imagen a 0°
+
+        # Agregar el frame
+        BWT.append(img1)
+        print("frame agregado")
+
+        if len(BWT) == 500:  # 0°
+            break
+
+video.release()
+
+for i, frame in enumerate(BWT):
+    cv2.imwrite(f"frame_BW_70_{i}.jpg", frame)
+# suma de imagenes
+
+# Crear una lista de nombres de archivo de imágenes
+nombres_imagenes = []
+for i in range(0, 500):
+    imagen = f'frame_BW_70_{i}.jpg'
+    nombres_imagenes.append(imagen)
+result=cv2.imread('frame_BW_70_0.jpg', 0)
+# Recorrer la lista de nombres de archivo de imágenes
+for nombre_imagen in nombres_imagenes:
+    # Leer la imagen
+    imagen = cv2.imread(nombre_imagen, 0)
+    result = cv2.bitwise_or(result, imagen)
+# Guardar la imagen resultante
+cv2.imwrite('resultante.png', result)
+
+# Identifica mejor las orillas del flujo de polvo
+# Erosion
+sd1 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+BW2 = cv2.erode(result, sd1)
+cv2.imwrite('BW2.png', BW2)
+EBW2 = result - BW2  # Resta de la suma y la suma erosionada
+cv2.imwrite('EBW2.png', EBW2)
+EWB2 = cv2.bitwise_not(EBW2)  # Inversion de color
+cv2.imwrite('EWB2.png', EWB2)
+
+plt.imshow(BW2, 'gray')
+plt.show()
+
+
+# -----------------CONTORNO----------------------
+
+def encontrar_pixeles_negros_izquierdo(imagen):
+    coordenadasIzquierdas = []
+    img = Image.open(imagen)
+    pixels = np.array(img)
+    # recorrer imagen hacia delante
+    for i in range(len(pixels)):
+        for j in range(len(pixels[i])):
+            if np.all(pixels[i][j] == [0, 0, 0]):
+                coordenadasIzquierdas.append((i, j))
+                break
+
+    return coordenadasIzquierdas
+
+
+def encontrar_pixeles_negros_Derechos(imagen):
+    coordenadasDerechas = []
+    img = Image.open(imagen)
+    pixels = np.array(img)
+    # recorrer imagen hacia delante
+    for i in range(len(pixels) - 1, -1, -1):
+        for j in range(len(pixels[i]) - 1, -1, -1):
+            if np.all(pixels[i][j] == [0, 0, 0]):
+                coordenadasDerechas.insert(0, (i, j))
+                break
+
+    return coordenadasDerechas
+
+
+foto = Image.open('EWB2.png')
+umbral = 235
+imagen = contorno(foto, umbral)
+# Guardar los resultados del ciclo
+coordenadas_negras = encontrar_pixeles_negros_Derechos(imagen) + encontrar_pixeles_negros_izquierdo(imagen)
+
+# Diametro y distancia de convergencia
+arreglo1 = encontrar_pixeles_negros_Derechos(imagen)
+arreglo2 = encontrar_pixeles_negros_izquierdo(imagen)
+coor_x=[]
+coor_y=[]
+coordenadas_resta = []
+for c1, c2 in zip(arreglo1, arreglo2):
+    x_resta = c1[0]
+    y_resta = c1[1] - c2[1]
+    coordenadas_resta.append((x_resta, y_resta))
+    coor_x1=c1[1]
+    coor_x.append(coor_x1)
+    coor_y1=c1[0]
+    coor_y.append(coor_y1)
+for c1, c2 in zip(arreglo1, arreglo2):
+    coor_x2 = c2[1]
+    coor_x.insert(0,coor_x2)
+    coor_y2 = c2[0]
+    coor_y.insert(0,coor_y2)
+
+coordenadas_resta = coordenadas_resta[:-62 ]
+Distancia_convergencia, Diametro_convergencia = min(coordenadas_resta, key=lambda coord: coord[1])
+factor_conversion=0.2222
+print(f'Diametro de convergencia = {Diametro_convergencia * factor_conversion}mm')
+print(f'Distancia de convergencia = {Distancia_convergencia * factor_conversion}mm')
+
+for coorde in arreglo2:
+    if coorde[0] == Distancia_convergencia:
+        ejex1 = coorde[1]
+        break
+print(ejex1)
+
+# Crear una imagen blanca
+image = np.ones((135, 70), dtype=np.uint8) * 255
+
+# Pintar pixeles negros en las coordenadas dadas
+for x, y in coordenadas_negras:
+    image[x, y] = 0
+imagen = Image.fromarray(image)
+
+imagen.save("contorno.png")
+
+
+# conversion a mm
+def grafic_en_mm(img_converter, coor_x, coor_y):
+    plt.plot(coor_x,coor_y, '.', color='black')  # crear figura y un eje
+    plt.gca().invert_yaxis()
+    plt.axis('equal')
+    plt.grid(axis='y', color='gray', linestyle='-')
+    plt.grid(axis='x', color='gray', linestyle='-')
+    plt.show()
+    return plt.show()
+
+
+def grafico_en_mm_acotado(img_converter, ejex1, Diametro_convergencia, Distancia_convergencia):
+    img = mpimg.imread(img_converter)
+    alto_px, ancho_px = img.shape
+    escala_mm_px_alto = 0.2222  # equivalencia de 1 pixel a mm
+    escala_mm_px_ancho = 0.2222
+    alto_mm = (alto_px * escala_mm_px_alto) + 0.1
+    ancho_mm = ancho_px * escala_mm_px_ancho
+    fig, ax = plt.subplots(figsize=(2.950394, 3.927559))  # crear figura y un eje
+    plt.grid(True, linewidth=1, linestyle='dotted')
+    plt.xlabel('X(mm)', fontweight='bold')
+    plt.ylabel('Distancia a la boquilla(mm)', fontweight='bold')
+    plt.xticks(fontweight='bold')
+    plt.yticks(fontweight='bold')
+    #plt.title('Muestra 2')
+    ax.imshow(img, extent=[-1 * (ancho_mm * 0.5), ancho_mm * 0.5, alto_mm, 0], aspect='1',
+              cmap='gray')  # el orden en extent invierte de donde comienza la escala
+    x2 = -1 * (ancho_mm * 0.5) + (ejex1 * 0.2222)
+    y2 = Distancia_convergencia * escala_mm_px_alto
+    x = [x2]
+    y = [y2]
+    x3 = (-1 * (ancho_mm * 0.5) + (ejex1 * 0.2222)) + (Diametro_convergencia * 0.2222)
+    y3 = Distancia_convergencia * escala_mm_px_alto
+    x = [x3]
+    y = [y3]
+    Path = mpath.Path
+    pp1 = mpatches.PathPatch(
+        Path([(x2, y2), (x3, y3), (x2, 0), (x3, 0)],
+             [Path.MOVETO, Path.LINETO, Path.MOVETO, Path.LINETO], ),
+        fc="none", transform=ax.transData, color='blue', linestyle='--')
+    ax.add_patch(pp1)
+    Path = mpath.Path
+    pp2 = mpatches.PathPatch(
+        # (x3, 0),(x3,alto_mm),(x2,0),(x2,alto_mm),
+        Path([(0, 0), (0, alto_mm)],
+             [Path.MOVETO, Path.LINETO], ),
+        fc="none", transform=ax.transData, color='red', linestyle='-', linewidth=2)
+    ax.add_patch(pp2)
+    plt.show()
+    plt.savefig('graf.png')
+
+    return plt.show()
+
+
+
+img_converter = 'resultante.png'
+Resultado1 = grafico_en_mm_acotado(img_converter, ejex1, Diametro_convergencia, Distancia_convergencia)
+img_converter = 'contorno.png'
+Resultado3 = grafico_en_mm_acotado(img_converter, ejex1, Diametro_convergencia, Distancia_convergencia)
